@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="news.example" tvg-name="Example News" tvg-logo="https://assets.example.com/logos/news.png" group-title="News",Example News HD
+https://stream.example.com/live/news/index.m3u8
+#EXTINF:-1 tvg-id="sports.example" tvg-name="Example Sports" tvg-logo="https://assets.example.com/logos/sports.png" group-title="Sports",Example Sports 1
+https://stream.example.com/live/sports1/index.m3u8
+#EXTINF:-1 tvg-id="music.example" tvg-name="Example Music" group-title="Music",Example Music FM
+https://stream.example.com/live/music/stream.m3u8
