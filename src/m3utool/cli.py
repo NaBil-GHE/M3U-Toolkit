@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from m3utool import __version__
+from m3utool.convert import convert_file
 from m3utool.deduplicate import deduplicate_playlist
 from m3utool.diff import diff_playlists
 from m3utool.exceptions import M3UToolError, PlaylistParseError
@@ -209,6 +210,41 @@ def diff(
     for channel in report.duplicates_in_new:
         name = channel.name or "(unnamed)"
         typer.echo(f"  ! {name} ({channel.url})")
+
+
+@app.command()
+def convert(
+    input_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the input playlist (.m3u, .m3u8, or .json)."),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Path to the output file (.json, .m3u, or .m3u8).",
+        ),
+    ],
+) -> None:
+    """Convert a playlist between M3U/M3U8 and JSON formats."""
+    if input_path.resolve() == output.resolve():
+        typer.echo(
+            "Error: Output path must be different from the input path.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        source_fmt, target_fmt, count = convert_file(input_path, output)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(
+        f"Converted {count} channel(s) from {source_fmt.upper()} "
+        f"to {target_fmt.upper()}: {output}"
+    )
 
 
 if __name__ == "__main__":
