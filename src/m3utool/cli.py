@@ -19,6 +19,7 @@ from m3utool.diff import diff_playlists
 from m3utool.exceptions import M3UToolError, PlaylistParseError
 from m3utool.filtering import filter_playlist, summarize_groups
 from m3utool.info import analyze_playlist
+from m3utool.organize import merge_playlists, sort_playlist, split_playlist_by_group
 from m3utool.parser import parse_m3u_file
 from m3utool.search import search_channels
 from m3utool.writer import write_m3u_file
@@ -436,6 +437,131 @@ def filter_cmd(
         f"Filtered {len(filtered.channels)} of {len(playlist.channels)} "
         f"channel(s) to: {output}"
     )
+
+
+@app.command(name="sort")
+def sort_cmd(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the input M3U/M3U8 playlist file."),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Path to write the sorted playlist."),
+    ],
+    by: Annotated[
+        str,
+        typer.Option(
+            "--by",
+            help="Sort key: 'group-name' (default), 'group', or 'name'.",
+        ),
+    ] = "group-name",
+    reverse: Annotated[
+        bool,
+        typer.Option("--reverse", "-r", help="Reverse the sort order."),
+    ] = False,
+) -> None:
+    """Sort channels in an M3U playlist and write to a new file."""
+    if playlist_path.resolve() == output.resolve():
+        typer.echo(
+            "Error: Output path must be different from the input playlist.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        sorted_pl = sort_playlist(playlist, by=by, reverse=reverse)
+        write_m3u_file(sorted_pl, output)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"Sorted {len(sorted_pl.channels)} channel(s) by {by} to: {output}")
+
+
+@app.command()
+def merge(
+    playlist_paths: Annotated[
+        list[Path],
+        typer.Argument(help="Two or more M3U/M3U8 playlist files to merge."),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Path to write the merged playlist."),
+    ],
+    deduplicate_entries: Annotated[
+        bool,
+        typer.Option(
+            "--deduplicate",
+            help="Remove duplicate stream URLs while merging.",
+        ),
+    ] = False,
+    by_name: Annotated[
+        bool,
+        typer.Option(
+            "--by-name",
+            help="When used with --deduplicate, also deduplicate by normalized name.",
+        ),
+    ] = False,
+) -> None:
+    """Merge multiple M3U playlists into a single playlist file."""
+    if len(playlist_paths) < 2:
+        typer.echo("Error: Provide at least two playlists to merge.", err=True)
+        raise typer.Exit(code=1)
+
+    output_resolved = output.resolve()
+    if any(path.resolve() == output_resolved for path in playlist_paths):
+        typer.echo(
+            "Error: Output path must be different from all input playlists.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        playlists = [parse_m3u_file(path) for path in playlist_paths]
+        merged = merge_playlists(
+            playlists,
+            deduplicate=deduplicate_entries,
+            by_name=by_name,
+        )
+        write_m3u_file(merged, output)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(
+        f"Merged {len(playlist_paths)} playlists ({len(merged.channels)} channel(s)) "
+        f"to: {output}"
+    )
+
+
+@app.command()
+def split(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the input M3U/M3U8 playlist file."),
+    ],
+    output_dir: Annotated[
+        Path,
+        typer.Option(
+            "--output-dir",
+            "-o",
+            help="Directory where per-group playlist files will be created.",
+        ),
+    ],
+) -> None:
+    """Split a playlist into separate M3U files by group-title."""
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        written = split_playlist_by_group(playlist, output_dir)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"Split into {len(written)} group file(s) in: {output_dir}")
+    for group_name, file_path in written.items():
+        typer.echo(f"  {group_name} -> {file_path.name}")
 
 
 if __name__ == "__main__":
