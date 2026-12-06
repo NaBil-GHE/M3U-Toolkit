@@ -8,6 +8,7 @@ import asyncio
 import csv
 import json
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -200,6 +201,7 @@ async def check_playlist_async(
     timeout: float = 5.0,
     max_concurrency: int = 10,
     transport: httpx.AsyncBaseTransport | None = None,
+    on_progress: Callable[[StreamCheckResult], None] | None = None,
 ) -> list[StreamCheckResult]:
     """Check all channels in a playlist concurrently with bounded concurrency."""
     if timeout <= 0:
@@ -210,15 +212,18 @@ async def check_playlist_async(
     semaphore = asyncio.Semaphore(max_concurrency)
     client_timeout = httpx.Timeout(timeout)
 
+    async def _run_one(client: httpx.AsyncClient, channel: Channel) -> StreamCheckResult:
+        result = await _check_single_channel(client, semaphore, channel)
+        if on_progress is not None:
+            on_progress(result)
+        return result
+
     async with httpx.AsyncClient(
         timeout=client_timeout,
         follow_redirects=True,
         transport=transport,
     ) as client:
-        tasks = [
-            _check_single_channel(client, semaphore, channel)
-            for channel in playlist.channels
-        ]
+        tasks = [_run_one(client, channel) for channel in playlist.channels]
         return list(await asyncio.gather(*tasks))
 
 
@@ -228,6 +233,7 @@ def check_playlist(
     timeout: float = 5.0,
     max_concurrency: int = 10,
     transport: httpx.AsyncBaseTransport | None = None,
+    on_progress: Callable[[StreamCheckResult], None] | None = None,
 ) -> list[StreamCheckResult]:
     """Synchronous wrapper around check_playlist_async."""
     return asyncio.run(
@@ -236,7 +242,25 @@ def check_playlist(
             timeout=timeout,
             max_concurrency=max_concurrency,
             transport=transport,
+            on_progress=on_progress,
         )
+    )
+
+
+def filter_working_playlist(
+    playlist: Playlist,
+    results: list[StreamCheckResult],
+) -> Playlist:
+    """Return a new Playlist containing only channels that responded with HTTP 2xx."""
+    working_channels = [
+        channel
+        for channel, result in zip(playlist.channels, results, strict=True)
+        if result.status == "ok"
+    ]
+    return Playlist(
+        channels=working_channels,
+        header_attributes=dict(playlist.header_attributes),
+        header_comments=list(playlist.header_comments),
     )
 
 

@@ -1,16 +1,20 @@
 """Command-line interface for M3U Toolkit."""
 
 import json
+import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.progress import Progress
 
 from m3utool import __version__
 from m3utool.checker import (
     INDICATIVE_NOTE,
     check_playlist,
     export_report,
+    filter_working_playlist,
     summarize_results,
 )
 from m3utool.convert import convert_file
@@ -50,6 +54,10 @@ def info(
         Path,
         typer.Argument(help="Path to the M3U/M3U8 playlist file."),
     ],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output summary statistics as JSON."),
+    ] = False,
 ) -> None:
     """Display summary statistics for an M3U playlist."""
     try:
@@ -59,6 +67,11 @@ def info(
         raise typer.Exit(code=1) from exc
 
     stats = analyze_playlist(playlist)
+
+    if as_json:
+        payload = {"playlist": str(playlist_path), **asdict(stats)}
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
 
     typer.echo(f"Playlist: {playlist_path}")
     typer.echo(f"Total entries: {stats.total_entries}")
@@ -82,6 +95,10 @@ def search(
             help="Case-insensitive search term matching name, TVG ID, or group."
         ),
     ],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output matching channels as JSON."),
+    ] = False,
 ) -> None:
     """Search for channels by name, TVG ID, or group."""
     try:
@@ -91,6 +108,25 @@ def search(
         raise typer.Exit(code=1) from exc
 
     matches = search_channels(playlist, query)
+
+    if as_json:
+        payload = {
+            "query": query,
+            "match_count": len(matches),
+            "matches": [
+                {
+                    "name": ch.name,
+                    "url": ch.url,
+                    "tvg_id": ch.tvg_id,
+                    "tvg_name": ch.tvg_name,
+                    "group_title": ch.group_title,
+                }
+                for ch in matches
+            ],
+        }
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+
     if not matches:
         typer.echo(f'No matching channels found for "{query}".')
         return
@@ -184,6 +220,10 @@ def diff(
         Path,
         typer.Argument(help="Path to the updated (new) M3U/M3U8 playlist."),
     ],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output diff report as JSON."),
+    ] = False,
 ) -> None:
     """Compare two M3U playlists and report additions, removals, changes, and duplicates."""
     try:
@@ -194,6 +234,32 @@ def diff(
         raise typer.Exit(code=1) from exc
 
     report = diff_playlists(old_playlist, new_playlist)
+
+    if as_json:
+        payload = {
+            "has_differences": report.has_differences,
+            "added": [{"name": ch.name, "url": ch.url} for ch in report.added],
+            "removed": [{"name": ch.name, "url": ch.url} for ch in report.removed],
+            "changed": [
+                {
+                    "name": item.new_channel.name,
+                    "url": item.url,
+                    "changes": {
+                        field: {"old": old_val, "new": new_val}
+                        for field, (old_val, new_val) in item.changes.items()
+                    },
+                }
+                for item in report.changed
+            ],
+            "duplicates_in_old": [
+                {"name": ch.name, "url": ch.url} for ch in report.duplicates_in_old
+            ],
+            "duplicates_in_new": [
+                {"name": ch.name, "url": ch.url} for ch in report.duplicates_in_new
+            ],
+        }
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
 
     typer.echo(f"Added entries: {len(report.added)}")
     for channel in report.added:
@@ -272,6 +338,13 @@ def check(
             help="Optional report output path (.csv or .json).",
         ),
     ] = None,
+    export_working: Annotated[
+        Path | None,
+        typer.Option(
+            "--export-working",
+            help="Optional path to save only HTTP 2xx channels as a new M3U playlist.",
+        ),
+    ] = None,
     timeout: Annotated[
         float,
         typer.Option(
@@ -298,15 +371,41 @@ def check(
         )
         raise typer.Exit(code=1)
 
+    if export_working is not None and export_working.resolve() == playlist_path.resolve():
+        typer.echo(
+            "Error: --export-working path must be different from the input playlist.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
     try:
         playlist = parse_m3u_file(playlist_path)
-        results = check_playlist(
-            playlist,
-            timeout=timeout,
-            max_concurrency=concurrency,
-        )
+        if sys.stdout.isatty() and playlist.channels:
+            with Progress() as progress:
+                task_id = progress.add_task(
+                    "Checking streams...", total=len(playlist.channels)
+                )
+                results = check_playlist(
+                    playlist,
+                    timeout=timeout,
+                    max_concurrency=concurrency,
+                    on_progress=lambda _res: progress.advance(task_id),
+                )
+        else:
+            results = check_playlist(
+                playlist,
+                timeout=timeout,
+                max_concurrency=concurrency,
+            )
+
         if output is not None:
             export_report(results, output)
+
+        working_count = 0
+        if export_working is not None:
+            working_playlist = filter_working_playlist(playlist, results)
+            working_count = len(working_playlist.channels)
+            write_m3u_file(working_playlist, export_working)
     except M3UToolError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
@@ -321,6 +420,10 @@ def check(
         typer.echo(f"Other errors: {summary['other_error']}")
     if output is not None:
         typer.echo(f"Report saved to: {output}")
+    if export_working is not None:
+        typer.echo(
+            f"Exported {working_count} working channel(s) to: {export_working}"
+        )
     typer.echo(f"Note: {INDICATIVE_NOTE}")
 
 
