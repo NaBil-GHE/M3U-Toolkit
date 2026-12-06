@@ -6,6 +6,12 @@ from typing import Annotated
 import typer
 
 from m3utool import __version__
+from m3utool.checker import (
+    INDICATIVE_NOTE,
+    check_playlist,
+    export_report,
+    summarize_results,
+)
 from m3utool.convert import convert_file
 from m3utool.deduplicate import deduplicate_playlist
 from m3utool.diff import diff_playlists
@@ -245,6 +251,72 @@ def convert(
         f"Converted {count} channel(s) from {source_fmt.upper()} "
         f"to {target_fmt.upper()}: {output}"
     )
+
+
+@app.command()
+def check(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the M3U/M3U8 playlist file to check."),
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Optional report output path (.csv or .json).",
+        ),
+    ] = None,
+    timeout: Annotated[
+        float,
+        typer.Option(
+            "--timeout",
+            "-t",
+            help="Per-request timeout in seconds.",
+        ),
+    ] = 5.0,
+    concurrency: Annotated[
+        int,
+        typer.Option(
+            "--concurrency",
+            "-c",
+            help="Maximum number of concurrent HTTP requests.",
+        ),
+    ] = 10,
+) -> None:
+    """Check indicative HTTP availability of stream URLs in a playlist."""
+    if output is not None and output.suffix.lower() not in {".csv", ".json"}:
+        typer.echo(
+            f"Error: Unsupported report format {output.suffix!r}. "
+            "Supported extensions: .csv, .json",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        results = check_playlist(
+            playlist,
+            timeout=timeout,
+            max_concurrency=concurrency,
+        )
+        if output is not None:
+            export_report(results, output)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    summary = summarize_results(results)
+    typer.echo(f"Checked entries: {summary['total']}")
+    typer.echo(f"OK (2xx): {summary['ok']}")
+    typer.echo(f"HTTP errors: {summary['http_error']}")
+    typer.echo(f"Timeouts: {summary['timeout']}")
+    typer.echo(f"Connection errors: {summary['connection_error']}")
+    if summary["other_error"] > 0:
+        typer.echo(f"Other errors: {summary['other_error']}")
+    if output is not None:
+        typer.echo(f"Report saved to: {output}")
+    typer.echo(f"Note: {INDICATIVE_NOTE}")
 
 
 if __name__ == "__main__":
