@@ -1,5 +1,6 @@
 """Command-line interface for M3U Toolkit."""
 
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from m3utool.convert import convert_file
 from m3utool.deduplicate import deduplicate_playlist
 from m3utool.diff import diff_playlists
 from m3utool.exceptions import M3UToolError, PlaylistParseError
+from m3utool.filtering import filter_playlist, summarize_groups
 from m3utool.info import analyze_playlist
 from m3utool.parser import parse_m3u_file
 from m3utool.search import search_channels
@@ -317,6 +319,123 @@ def check(
     if output is not None:
         typer.echo(f"Report saved to: {output}")
     typer.echo(f"Note: {INDICATIVE_NOTE}")
+
+
+@app.command()
+def groups(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the M3U/M3U8 playlist file."),
+    ],
+    sort_by: Annotated[
+        str,
+        typer.Option(
+            "--sort",
+            help="Sort groups by 'count' (default) or 'name'.",
+        ),
+    ] = "count",
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output group counts as JSON."),
+    ] = False,
+) -> None:
+    """List all channel groups and their entry counts."""
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        summary = summarize_groups(playlist, sort_by=sort_by)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        payload = {
+            "total_channels": summary.total_channels,
+            "group_count": len(summary.groups),
+            "ungrouped_count": summary.ungrouped_count,
+            "groups": [
+                {"name": name, "count": count} for name, count in summary.groups
+            ],
+        }
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+
+    typer.echo(f"Total channels: {summary.total_channels}")
+    typer.echo(f"Distinct groups: {len(summary.groups)}")
+    for name, count in summary.groups:
+        typer.echo(f"  {name}: {count}")
+    if summary.ungrouped_count > 0:
+        typer.echo(f"  (ungrouped): {summary.ungrouped_count}")
+
+
+@app.command(name="filter")
+def filter_cmd(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the input M3U/M3U8 playlist file."),
+    ],
+    output: Annotated[
+        Path,
+        typer.Option("--output", "-o", help="Path to write the filtered playlist."),
+    ],
+    group: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--group",
+            "-g",
+            help="Keep only channels in these groups (repeatable, case-insensitive).",
+        ),
+    ] = None,
+    exclude_group: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--exclude-group",
+            "-x",
+            help="Exclude channels in these groups (repeatable, case-insensitive).",
+        ),
+    ] = None,
+    name_regex: Annotated[
+        str | None,
+        typer.Option(
+            "--name-regex",
+            help="Keep only channels whose display name matches this regex.",
+        ),
+    ] = None,
+    has_logo: Annotated[
+        bool,
+        typer.Option("--has-logo", help="Keep only channels with a tvg-logo."),
+    ] = False,
+    has_tvg_id: Annotated[
+        bool,
+        typer.Option("--has-tvg-id", help="Keep only channels with a tvg-id."),
+    ] = False,
+) -> None:
+    """Filter channels into a new M3U playlist."""
+    if playlist_path.resolve() == output.resolve():
+        typer.echo(
+            "Error: Output path must be different from the input playlist.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        filtered = filter_playlist(
+            playlist,
+            include_groups=group,
+            exclude_groups=exclude_group,
+            name_regex=name_regex,
+            has_logo=has_logo,
+            has_tvg_id=has_tvg_id,
+        )
+        write_m3u_file(filtered, output)
+    except M3UToolError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(
+        f"Filtered {len(filtered.channels)} of {len(playlist.channels)} "
+        f"channel(s) to: {output}"
+    )
 
 
 if __name__ == "__main__":
