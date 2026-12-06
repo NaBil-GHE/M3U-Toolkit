@@ -117,6 +117,7 @@ def playlist_to_json(playlist: Playlist, *, indent: int = 2) -> str:
 
 def playlist_from_dict(data: Any) -> Playlist:
     """Convert a parsed JSON object (or list of channel objects) into a Playlist."""
+    raw_channels: Any
     if isinstance(data, list):
         raw_channels = data
         header_attributes: dict[str, str] = {}

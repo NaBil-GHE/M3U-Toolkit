@@ -61,7 +61,9 @@ def _index_by_url(playlist: Playlist) -> tuple[dict[str, Channel], list[Channel]
     return unique, duplicates
 
 
-def _compare_channels(old_channel: Channel, new_channel: Channel) -> dict[str, tuple[object, object]]:
+def _compare_channels(
+    old_channel: Channel, new_channel: Channel
+) -> dict[str, tuple[object, object]]:
     """Return a mapping of metadata fields whose values differ between two channels."""
     diffs: dict[str, tuple[object, object]] = {}
     for field_name in _COMPARED_FIELDS:

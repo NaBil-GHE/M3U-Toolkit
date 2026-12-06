@@ -1,8 +1,8 @@
 """Parser for M3U and M3U8 playlists."""
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
-import re
 
 from m3utool.exceptions import PlaylistParseError
 from m3utool.models import Channel, Playlist

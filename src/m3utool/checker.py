@@ -6,10 +6,10 @@ stream is playable. Only check URLs that you are authorized to access.
 
 import asyncio
 import csv
-from dataclasses import asdict, dataclass
 import json
-from pathlib import Path
 import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
