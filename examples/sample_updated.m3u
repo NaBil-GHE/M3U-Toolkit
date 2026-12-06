@@ -1,0 +1,10 @@
+#EXTM3U url-tvg="https://epg.example.com/guide.xml"
+# Updated sample playlist using fictional URLs only
+#EXTINF:-1 tvg-id="news.example" tvg-name="Example News" tvg-logo="https://assets.example.com/logos/news.png" group-title="World News",Example News UHD
+https://stream.example.com/live/news/index.m3u8
+#EXTINF:-1 tvg-id="news.duplicate" group-title="World News",Example News Duplicate
+https://stream.example.com/live/news/index.m3u8
+#EXTINF:-1 tvg-id="music.example" tvg-name="Example Music" group-title="Music",Example Music FM
+https://stream.example.com/live/music/stream.m3u8
+#EXTINF:-1 tvg-id="science.example" tvg-name="Example Science" group-title="Documentary",Example Science TV
+https://stream.example.com/live/science/index.m3u8
