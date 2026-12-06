@@ -7,6 +7,7 @@ import typer
 
 from m3utool import __version__
 from m3utool.deduplicate import deduplicate_playlist
+from m3utool.diff import diff_playlists
 from m3utool.exceptions import M3UToolError, PlaylistParseError
 from m3utool.info import analyze_playlist
 from m3utool.parser import parse_m3u_file
@@ -159,6 +160,55 @@ def deduplicate(
     typer.echo(f"Kept entries: {result.kept_count}")
     typer.echo(f"Removed duplicates: {result.removed_count}")
     typer.echo(f"Wrote cleaned playlist to: {target_path}")
+
+
+@app.command()
+def diff(
+    old_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the original (old) M3U/M3U8 playlist."),
+    ],
+    new_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the updated (new) M3U/M3U8 playlist."),
+    ],
+) -> None:
+    """Compare two M3U playlists and report additions, removals, changes, and duplicates."""
+    try:
+        old_playlist = parse_m3u_file(old_path)
+        new_playlist = parse_m3u_file(new_path)
+    except PlaylistParseError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    report = diff_playlists(old_playlist, new_playlist)
+
+    typer.echo(f"Added entries: {len(report.added)}")
+    for channel in report.added:
+        name = channel.name or "(unnamed)"
+        typer.echo(f"  + {name} ({channel.url})")
+
+    typer.echo(f"Removed entries: {len(report.removed)}")
+    for channel in report.removed:
+        name = channel.name or "(unnamed)"
+        typer.echo(f"  - {name} ({channel.url})")
+
+    typer.echo(f"Changed metadata: {len(report.changed)}")
+    for item in report.changed:
+        name = item.new_channel.name or "(unnamed)"
+        typer.echo(f"  ~ {name} ({item.url})")
+        for field_name, (old_val, new_val) in item.changes.items():
+            typer.echo(f"      {field_name}: {old_val!r} -> {new_val!r}")
+
+    typer.echo(f"Duplicate entries (old): {len(report.duplicates_in_old)}")
+    for channel in report.duplicates_in_old:
+        name = channel.name or "(unnamed)"
+        typer.echo(f"  ! {name} ({channel.url})")
+
+    typer.echo(f"Duplicate entries (new): {len(report.duplicates_in_new)}")
+    for channel in report.duplicates_in_new:
+        name = channel.name or "(unnamed)"
+        typer.echo(f"  ! {name} ({channel.url})")
 
 
 if __name__ == "__main__":
