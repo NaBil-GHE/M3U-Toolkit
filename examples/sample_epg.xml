@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="m3u-toolkit-example">
+  <channel id="news.example">
+    <display-name>Example News</display-name>
+  </channel>
+  <channel id="sports.example">
+    <display-name>Example Sports</display-name>
+  </channel>
+</tv>

@@ -16,6 +16,7 @@ from m3utool.checker import (
 from m3utool.convert import convert_file
 from m3utool.deduplicate import deduplicate_playlist
 from m3utool.diff import diff_playlists
+from m3utool.epg import match_epg, parse_xmltv_file
 from m3utool.exceptions import M3UToolError, PlaylistParseError
 from m3utool.filtering import filter_playlist, summarize_groups
 from m3utool.info import analyze_playlist
@@ -610,6 +611,44 @@ def validate(
 
     if not passed:
         raise typer.Exit(code=1)
+
+
+@app.command()
+def epg(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the M3U/M3U8 playlist file."),
+    ],
+    epg_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the XMLTV EPG guide file (.xml or .xml.gz)."),
+    ],
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output EPG match report as JSON."),
+    ] = False,
+) -> None:
+    """Match playlist channel TVG IDs against an XMLTV EPG guide."""
+    try:
+        playlist = parse_m3u_file(playlist_path)
+        epg_channels = parse_xmltv_file(epg_path)
+    except PlaylistParseError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    report = match_epg(playlist, epg_channels)
+
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return
+
+    typer.echo(f"Playlist channels: {report.total_channels}")
+    typer.echo(f"EPG channels available: {report.epg_channel_count}")
+    typer.echo(f"Matched TVG IDs: {len(report.matched)}")
+    typer.echo(f"Unmatched TVG IDs: {len(report.unmatched)}")
+    for channel in report.unmatched:
+        typer.echo(f"  - {channel.name or '(unnamed)'} (tvg-id: {channel.tvg_id})")
+    typer.echo(f"Missing TVG ID: {len(report.missing_tvg_id)}")
 
 
 if __name__ == "__main__":
