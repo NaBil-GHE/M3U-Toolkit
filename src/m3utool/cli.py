@@ -22,6 +22,7 @@ from m3utool.info import analyze_playlist
 from m3utool.organize import merge_playlists, sort_playlist, split_playlist_by_group
 from m3utool.parser import parse_m3u_file
 from m3utool.search import search_channels
+from m3utool.validate import validate_playlist
 from m3utool.writer import write_m3u_file
 
 app = typer.Typer(
@@ -562,6 +563,53 @@ def split(
     typer.echo(f"Split into {len(written)} group file(s) in: {output_dir}")
     for group_name, file_path in written.items():
         typer.echo(f"  {group_name} -> {file_path.name}")
+
+
+@app.command()
+def validate(
+    playlist_path: Annotated[
+        Path,
+        typer.Argument(help="Path to the M3U/M3U8 playlist file to validate."),
+    ],
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Treat warnings (duplicates, missing metadata) as failures.",
+        ),
+    ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Output validation report as JSON."),
+    ] = False,
+) -> None:
+    """Validate playlist structure, URLs, duplicates, and metadata completeness."""
+    try:
+        playlist = parse_m3u_file(playlist_path)
+    except PlaylistParseError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    report = validate_playlist(playlist)
+    passed = report.is_valid(strict=strict)
+
+    if as_json:
+        payload = report.to_dict()
+        payload["valid"] = passed
+        typer.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        typer.echo(f"Validated {report.total_channels} channel(s) in {playlist_path}")
+        typer.echo(f"Errors: {report.error_count} | Warnings: {report.warning_count}")
+        for issue in report.issues:
+            tag = "ERROR" if issue.severity == "error" else "WARN "
+            typer.echo(f"  [{tag}] ({issue.code}) {issue.message}")
+        if passed:
+            typer.echo("Result: VALID")
+        else:
+            typer.echo("Result: INVALID")
+
+    if not passed:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
